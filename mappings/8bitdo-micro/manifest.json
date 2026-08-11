@@ -1,0 +1,18 @@
+{
+  "id": "8bitdo-micro",
+  "name": "8BitDo Micro",
+  "version": "1.0.0",
+  "kind": "controller",
+  "hasSticks": false,
+  "mapping": {
+    "dpadUp": null,
+    "dpadDown": null,
+    "dpadLeft": null,
+    "dpadRight": null,
+    "buttonConfirm": null,
+    "buttonCancel": null,
+    "axisThreshold": 0.5,
+    "repeatDelayMs": 350,
+    "repeatIntervalMs": 130
+  }
+}

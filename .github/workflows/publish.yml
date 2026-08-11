@@ -1,0 +1,130 @@
+name: Release Controller Mappings
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mappings/**"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  # Matches data-theme-plugins' own Milestone 14 signing setup - id-token lets the job request
+  # a short-lived Sigstore signing cert bound to this exact workflow run's OIDC identity;
+  # attestations lets it publish the resulting provenance attestation via GitHub's API. Free for
+  # public repos.
+  id-token: write
+  attestations: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      mappings: ${{ steps.list.outputs.mappings }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+      - run: bun run scripts/validate.mjs
+      - id: list
+        run: echo "mappings=$(ls mappings | jq -R -s -c 'split("\n")[:-1]')" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: validate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      # fetch-depth: 0 (full history) - the "changed mappings" step below diffs
+      # github.event.before against github.sha, which needs both commits present locally.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # Every mapping's manifest is literally named manifest.json, so GitHub Release assets
+      # (which must have unique filenames within one release) need each one renamed to its
+      # mapping id before upload.
+      - name: Stage renamed manifests
+        run: |
+          mkdir -p dist
+          echo '${{ needs.validate.outputs.mappings }}' | jq -r '.[]' | while read -r mapping; do
+            cp "mappings/$mapping/manifest.json" "dist/$mapping.json"
+          done
+
+      # Milestone 24 (Concourse) - signs every mapping's manifest with a Sigstore attestation
+      # binding it to this exact workflow run (repo + commit + workflow file), the same
+      # mechanism data-theme-plugins uses for its manifests. A data-only controller mapping has
+      # no binary - the manifest itself is the whole artifact, so it's what gets attested.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: "dist/*.json"
+
+      - name: Build release notes
+        id: notes
+        run: |
+          {
+            echo "body<<RELEASE_BODY_EOF"
+            echo "Auto-published by CI. Paste a mapping's URL into Concourse's Settings ->"
+            echo "Controller tab (or the universal Add Plugin button) to install it:"
+            echo
+            echo '${{ needs.validate.outputs.mappings }}' | jq -r '.[]' | while read -r mapping; do
+              echo "- \`$mapping\`: https://github.com/smh0505/data-controller-plugins/releases/download/mappings/$mapping.json"
+            done
+            echo "RELEASE_BODY_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # One stable release for all mappings, tag reused across pushes - keeps each mapping's
+      # download URL pasted into the app's install-by-URL field constant across updates,
+      # instead of forcing a manual reinstall every time a mapping's bindings change.
+      - name: Publish
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: mappings
+          name: Controller Mappings
+          files: dist/*.json
+          body: ${{ steps.notes.outputs.body }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write job summary
+        run: |
+          {
+            echo "### Published controller mappings"
+            echo
+            echo "Paste a mapping's URL into Concourse's Settings -> Controller tab (or the"
+            echo "universal Add Plugin button) to install it:"
+            echo
+            echo '${{ needs.validate.outputs.mappings }}' | jq -r '.[]' | while read -r mapping; do
+              echo "- \`$mapping\`: https://github.com/smh0505/data-controller-plugins/releases/download/mappings/$mapping.json"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Only meaningful for push events - github.event.before doesn't exist for a manual
+      # workflow_dispatch run, and a manual re-publish isn't "new content" worth dispatching
+      # over anyway.
+      - name: Determine changed mappings
+        if: github.event_name == 'push'
+        id: changed
+        run: |
+          changed=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" \
+              -- 'mappings/*/manifest.json' \
+            | sed -E 's#mappings/([^/]+)/manifest\.json#\1#' \
+            | sort -u \
+            | jq -R -s -c 'split("\n")[:-1]')
+          echo "mappings=$changed" >> "$GITHUB_OUTPUT"
+
+      # Notifies concourse-plugin-registry per changed mapping, same mechanism data-theme-
+      # plugins' own publish.yml uses. ref is a commit SHA here, not a version tag - this repo
+      # has no per-mapping version tags, see bump-entry.sh in concourse-plugin-registry for how
+      # that's handled on the receiving end.
+      - name: Notify concourse-plugin-registry for each changed mapping
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.REGISTRY_DISPATCH_TOKEN }}
+        run: |
+          echo '${{ steps.changed.outputs.mappings }}' | jq -r '.[]' | while read -r mapping; do
+            [ -z "$mapping" ] && continue
+            gh api repos/smh0505/concourse-plugin-registry/dispatches \
+              -f event_type=plugin-release \
+              -f "client_payload[id]=$mapping" \
+              -f "client_payload[ref]=${{ github.sha }}"
+          done

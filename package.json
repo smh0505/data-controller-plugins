@@ -1,0 +1,7 @@
+{
+  "name": "data-controller-plugins",
+  "private": true,
+  "scripts": {
+    "validate": "bun run scripts/validate.mjs"
+  }
+}
