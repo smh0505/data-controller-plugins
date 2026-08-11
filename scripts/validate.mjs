@@ -76,6 +76,42 @@ for (const dir of readdirSync(MAPPINGS_DIR)) {
     fail(`${dir}: hasSticks must be a boolean if present`);
   }
 
+  // Both optional (Concourse falls back to its own built-in layout/shape when either is
+  // absent) - only shape-checked here, since Concourse itself treats these as opaque data it
+  // never interprets, same as mapping's own button/axis bindings.
+  if (manifest.layout !== undefined) {
+    if (!Array.isArray(manifest.layout)) {
+      fail(`${dir}: layout must be an array if present`);
+    } else {
+      for (const [i, btn] of manifest.layout.entries()) {
+        if (typeof btn !== "object" || btn === null || Array.isArray(btn)) {
+          fail(`${dir}: layout[${i}] must be an object`);
+          continue;
+        }
+        if (typeof btn.index !== "number") fail(`${dir}: layout[${i}].index must be a number`);
+        if (typeof btn.x !== "number") fail(`${dir}: layout[${i}].x must be a number`);
+        if (typeof btn.y !== "number") fail(`${dir}: layout[${i}].y must be a number`);
+        if (btn.shape !== undefined && !["round", "pill", "stick"].includes(btn.shape)) {
+          fail(`${dir}: layout[${i}].shape must be "round", "pill", or "stick" if present`);
+        }
+      }
+    }
+  }
+
+  if (manifest.silhouette !== undefined) {
+    const s = manifest.silhouette;
+    if (typeof s !== "object" || s === null || Array.isArray(s)) {
+      fail(`${dir}: silhouette must be an object if present`);
+    } else {
+      if (typeof s.viewBox !== "string" || !s.viewBox.trim()) {
+        fail(`${dir}: silhouette.viewBox must be a non-empty string`);
+      }
+      if (typeof s.path !== "string" || !s.path.trim()) {
+        fail(`${dir}: silhouette.path must be a non-empty string`);
+      }
+    }
+  }
+
   if (ok === before) console.log(`ok ${dir}`);
 }
 

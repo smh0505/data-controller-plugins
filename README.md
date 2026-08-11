@@ -55,8 +55,21 @@ Each mapping lives at `mappings/<id>/manifest.json`:
 - `mapping.axisThreshold`/`repeatDelayMs`/`repeatIntervalMs` are optional numeric tuning
   defaults (analog-stick deadzone, D-pad-hold auto-repeat timing) - a user can still override
   them per-install in Concourse's Settings regardless of what's shipped here.
+- `layout` (optional) - repositions Concourse's live remap diagram instead of using its own
+  built-in default placement. An array of `{"index": <number>, "x": <0-100>, "y": <0-100>,
+  "shape": "round" | "pill" | "stick"}` entries - `index` is the same real Gamepad API
+  standard-mapping index `mapping`'s bindings use, `x`/`y` are % position on the silhouette,
+  `shape` picks Concourse's own visual treatment (defaults `"round"` if omitted). Declaring
+  `layout` replaces the built-in default entirely, not just the entries you list - include every
+  button you want drawn, omit ones your pad doesn't have.
+- `silhouette` (optional) - a custom controller-body outline instead of Concourse's built-in
+  generic shape. `{"viewBox": "<svg viewBox attribute>", "path": "<svg path d attribute>"}` -
+  both required together, since a path's coordinates are only meaningful relative to its own
+  viewBox. Keep it generic/unbranded (same reasoning Concourse's own built-in shape isn't
+  modeled on a specific real controller) unless you have the rights to a specific outline.
 - `version` is plain SemVer: patch for a corrected/refined binding, minor for adding new tuning
-  defaults, major for a binding shape change an older Concourse build wouldn't understand.
+  defaults/a `layout`/`silhouette`, major for a binding shape change an older Concourse build
+  wouldn't understand.
 
 ## Validation
 
